@@ -24,7 +24,7 @@ from . import patch, prompts
 from .powfix import fix_unary_pow
 from .budget import CREDIT_LIMIT, PRICING, SAFETY, Budget, worst_case
 from .fallback import fallback_module
-from .images import data_url, detail_zooms, object_closeup, png_data_url, to_jpeg, view_sheet, zoomed_views
+from .images import data_url, object_closeup, png_data_url, to_jpeg, view_sheet, zoomed_views
 
 SOL = "gpt-6.1-sol"
 ASTRA = "gpt-6-astra"
@@ -56,7 +56,6 @@ CHECK_ID = 9950
 CRITIQUE_ID = 9400
 JUDGE_DRAW = 0.7
 CHECK_SEVERITY = 5
-ZOOM_STEPS = range(5, 11)  # rounds 6 to 11: their Sol rewrites also get the photo's most detailed areas, enlarged
 
 FRONT_JUDGE = RenderOptions(thetas=(30, 330, 0, 0), phis=(0, 0, 15, -30), img_size=1024, gap=0, bg_color="ffffff",
                             lighting="neutral")
@@ -629,7 +628,6 @@ class Pipeline:
         self.gate_notes = ""
         self.plan = StagePlan(drafts=(), steps=())
         self.salt = 0
-        self.zooms: list[dict[str, Any]] | None = None
 
     def wrap(self, raw: str, wrapper: str | None = None) -> str:
         return normalize(raw, self.wrapper if wrapper is None else wrapper)
@@ -858,23 +856,10 @@ class Pipeline:
         cap = self.astra_cap if model == ASTRA else EFFORT_MAX_OUTPUT.get(effort, GENERATE_MAX_OUTPUT)
         return Call(request_id, model, self.instructions, content, effort, cap)
 
-    def photo_zooms(self) -> list[dict[str, Any]]:
-        """The photo's most detailed areas, enlarged, after a line saying where they lie; worked out once per prompt."""
-        if self.zooms is None:
-            try:
-                found = detail_zooms(self.image)
-            except Exception:  # noqa: BLE001  an extra input only: without it the rewrite goes out as before
-                found = []
-            self.zooms = [{"type": "input_text", "text": prompts.zooms_line([where for _, where in found])},
-                          *({"type": "input_image", "image_url": data_url(tile), "detail": "high"} for tile, _ in found)] if found else []
-        return self.zooms
-
     def rewrite_call(self, request_id: int, model: str, effort: str, parent: Candidate, focus: str = "", extra: str = "",
-                     patch_edit: bool = False, index: int = -1) -> Call:
+                     patch_edit: bool = False) -> Call:
         views = [{"type": "input_image", "image_url": data_url(view), "detail": "high"} for view in parent.views]
-        zooms = self.photo_zooms() if model == SOL and index in ZOOM_STEPS else []
         call = self.module_call(request_id, model, effort, [
-            *zooms,
             {"type": "input_text", "text": "Current module, in order: 30 degrees left, 30 degrees right, from slightly below, from above; then the second-stage grid."},
             *views,
             {"type": "input_image", "image_url": data_url(parent.sides), "detail": "high"},
@@ -1142,9 +1127,9 @@ class Pipeline:
             for number, (model, effort) in enumerate(step.rewrites):
                 request_id = REWRITE_BASE * (index + 1) + 10 * position + number
                 extra = (self.gate_notes if "gate" in step.info else "") + step.nudge  # notes, then the step's own line
-                call = self.rewrite_call(request_id, model, effort, parent, focus, extra, step.patch, index)
+                call = self.rewrite_call(request_id, model, effort, parent, focus, extra, step.patch)
                 if step.fallback and not self.fits(call):
-                    call = self.rewrite_call(request_id, *step.fallback, parent, focus, extra, step.patch, index)
+                    call = self.rewrite_call(request_id, *step.fallback, parent, focus, extra, step.patch)
                 if step.patch:
                     bases[len(calls)] = parent.raw
                 calls.append(call)

@@ -308,15 +308,6 @@ def rewrite_template(kind: str, keep_dark: bool) -> str:
     return text.replace(_GRID_ITEM, _GRID_ITEM_DARK, 1) if keep_dark else text
 
 
-def zooms_line(places: list[str]) -> str:
-    """The line before the enlarged areas of the photo: how many, and where they lie on the object."""
-    if len(places) == 1:
-        return f"One area of the target photo, enlarged: {places[0]} of the object."
-    if places[0] == places[1]:
-        return "Two areas of the target photo, enlarged."
-    return f"Two areas of the target photo, enlarged: {places[0]}, then {places[1]} of the object."
-
-
 def patch_instructions(instructions: str) -> str:
     return instructions.replace(_RETURN_ONLY, _EDIT_STEP, 1)
 
